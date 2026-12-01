@@ -311,7 +311,7 @@ func (a *App) prepare(ctx context.Context, id model.Identity, q model.Query) (p 
 		p.info.Outputs = []model.Output{{Name: "plan", Sources: p.info.Reads, Derived: true}}
 		p.info.ReturnsRows = true
 	}
-	if base.Approval != "always" && extra.Approval != "always" && len(p.info.Tables) > 0 {
+	if p.approval && view.Approval == "writes" && len(p.info.Tables) > 0 {
 		for _, rule := range p.binding.ApprovalRules {
 			if rule.Operation != p.info.Operation || rule.Database != p.instance.Connection.Database {
 				continue
@@ -379,7 +379,7 @@ func (a *App) Query(ctx context.Context, id model.Identity, q model.Query) (r mo
 		status = "pending"
 	}
 	expires := time.Now().Add(time.Duration(min(p.instance.Policy.ApprovalSeconds, p.binding.Policy.ApprovalSeconds)) * time.Second).UTC().Format(time.RFC3339)
-	v := model.Request{ID: model.ID(), EntityID: id.EntityID, CredentialID: id.CredentialID, InstanceID: q.InstanceID, Database: q.Database, ClientRequestID: q.ClientRequestID, Digest: digest(q), Status: status, Operation: p.info.Operation, Tables: p.info.Tables, CreatedAt: time.Now().UTC().Format(time.RFC3339), ExpiresAt: expires, Source: id.Source, InstanceRevision: p.instance.Revision, BindingRevision: p.binding.Revision}
+	v := model.Request{ID: model.ID(), EntityID: id.EntityID, CredentialID: id.CredentialID, InstanceID: q.InstanceID, Database: q.Database, ClientRequestID: q.ClientRequestID, Digest: digest(q), Status: status, WithoutApproval: !p.approval, Operation: p.info.Operation, Tables: p.info.Tables, CreatedAt: time.Now().UTC().Format(time.RFC3339), ExpiresAt: expires, Source: id.Source, InstanceRevision: p.instance.Revision, BindingRevision: p.binding.Revision}
 	v, created, err := a.Store.CreateRequest(v, q)
 	if err != nil {
 		r.RequestID = model.ID()
@@ -472,6 +472,9 @@ func (a *App) execute(ctx context.Context, id model.Identity, v model.Request, q
 	}
 	// Recheck the current credential, resources, SQL and masks immediately before claim.
 	p, err := a.prepare(ctx, id, q)
+	if err == nil && v.WithoutApproval && p.approval {
+		err = errors.New("request now requires approval; submit a new request")
+	}
 	if err != nil {
 		status := failureStatus(err)
 		if status == "failed" {
@@ -529,14 +532,19 @@ func (a *App) execute(ctx context.Context, id model.Identity, v model.Request, q
 	}
 	if e := a.Store.Finish(v.ID, r); e != nil {
 		diagnostics.Event(ctx, slog.LevelError, "execution.outcome_unknown", "request_id", v.ID, "error", diagnostics.ErrorInfo(e))
-		unknown := model.Result{RequestID: v.ID, Status: "result_unknown", Reason: "cannot persist execution outcome; inspect the target database"}
-		a.completeRequestDetail(ctx, v.ID, unknown, start, matched)
-		return unknown, nil
+		r = model.Result{RequestID: v.ID, Status: "result_unknown", Reason: "cannot persist execution outcome; inspect the target database"}
 	}
 	a.completeRequestDetail(ctx, v.ID, r, start, matched)
 	a.databaseFailed(q, v.ID, "execution", err)
 	diagnostics.Event(ctx, slog.LevelInfo, "execution.complete", "request_id", v.ID, "status", r.Status, "error", diagnostics.ErrorInfo(err))
 	_ = a.Store.Audit(model.Audit{EntityID: id.EntityID, InstanceID: q.InstanceID, RequestID: v.ID, Action: "execute", Decision: r.Status, DurationMS: time.Since(start).Milliseconds()})
+	if v.WithoutApproval {
+		entity, _ := a.Store.Entity(id.EntityID)
+		a.publish(Event{UnapprovedRequest: &UnapprovedRequestCompletion{
+			RequestID: v.ID, InstanceID: v.InstanceID, InstanceName: p.instance.Name,
+			Database: v.Database, Operation: p.info.Operation, Status: r.Status, EntityName: entity.Name,
+		}})
+	}
 	a.Changed()
 	return r, nil
 }

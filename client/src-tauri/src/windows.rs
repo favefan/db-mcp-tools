@@ -217,6 +217,7 @@ pub async fn set_desktop_preferences(
     lightweight_mode: bool,
     theme: Option<String>,
     notifications: Option<bool>,
+    unapproved_request_notifications: Option<bool>,
     session: profiles::Stamp,
 ) -> Result<preferences::Preferences, String> {
     let _guard = state.operations.write("保存外观与行为").await?;
@@ -240,6 +241,9 @@ pub async fn set_desktop_preferences(
             .lock()
             .map_err(|e| e.to_string())?
             .enabled = enabled;
+    }
+    if let Some(enabled) = unapproved_request_notifications {
+        next.unapproved_request_notifications = enabled;
     }
     profiles::persist_preferences(&app, next.clone())?;
     if !lightweight_mode {

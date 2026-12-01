@@ -524,27 +524,34 @@ async fn events(app: tauri::AppHandle) {
             continue;
         }
         notifications::changed(&app, &profile, &token, &stamp).await;
-        let mut buffer = String::new();
-        loop {
+        let mut buffer = Vec::new();
+        'stream: loop {
             let chunk = tokio::select! {_=changes.changed()=>break,c=response.chunk()=>c};
             let Ok(Some(chunk)) = chunk else { break };
             if !profiles::matches(&state, &stamp) {
                 break;
             }
-            buffer.push_str(&String::from_utf8_lossy(&chunk));
-            if buffer.len() > 4096 {
-                break;
-            }
-            while let Some(index) = buffer.find("\n\n") {
-                let event = buffer[..index].to_string();
-                buffer.drain(..index + 2);
-                notifications::database_failed(&app, &stamp, &event);
-                if event.contains("event: changed") && profiles::matches(&state, &stamp) {
-                    notifications::changed(&app, &profile, &token, &stamp).await;
-                    if profiles::matches(&state, &stamp) {
-                        let _ = app.emit("server-changed", &stamp);
+            buffer.extend_from_slice(&chunk);
+            while let Some(index) = buffer.windows(2).position(|bytes| bytes == b"\n\n") {
+                if index > 4096 {
+                    break 'stream;
+                }
+                if let Ok(event) = std::str::from_utf8(&buffer[..index]) {
+                    match event.lines().find_map(|line| line.strip_prefix("event: ")) {
+                        Some("changed") if profiles::matches(&state, &stamp) => {
+                            notifications::changed(&app, &profile, &token, &stamp).await;
+                            if profiles::matches(&state, &stamp) {
+                                let _ = app.emit("server-changed", &stamp);
+                            }
+                        }
+                        Some(name) => notifications::handle_event(&app, &stamp, name, event),
+                        None => {}
                     }
                 }
+                buffer.drain(..index + 2);
+            }
+            if buffer.len() > 4097 {
+                break;
             }
         }
     }
@@ -585,6 +592,7 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle();
             diagnostics::init(handle).map_err(std::io::Error::other)?;
+            notifications::enable_approval_actions(handle)?;
             if let Err(error)=profiles::initialize(handle){let state=app.state::<Desktop>();state.session.lock().expect("session lock").error=Some(error);}
             let [(show_id, show_label), (light_id, light_label), (export_id, export_label), (about_id, about_label), (quit_id, quit_label)] = windows::TRAY_ITEMS;
             let show = MenuItem::with_id(app, show_id, show_label, true, None::<&str>)?;

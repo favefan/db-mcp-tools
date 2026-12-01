@@ -31,9 +31,11 @@ Automatic lightweight mode initially hides a window closed to the tray, then des
 
 The official single-instance plugin lets a repeated Start menu launch restore the main window. The tray offers opening the window, lightweight mode, diagnostic export, and exit; double-click opens the window. NSIS creates a `DB MCP Tools` Start menu folder and repairs missing entries on upgrade, while explicit `/NS` still skips shortcuts.
 
-Rust handles new approval notifications during lightweight mode, respecting notification preferences and deduplicating against requests already seen by the frontend. Notifications direct users to reopen the window through the tray.
+SQL approval notifications offer one-time approval and denial through the current profile's authenticated Admin connection. On Windows, use the buttons while the banner is visible. Open the app for the full approval view.
 
 Database access failures use the same desktop notification channel as new approvals, in foreground, hidden, and lightweight mode. These alerts identify the instance and distinguish failures before approval from execution failures. They are independent of optional approval notifications, are scoped to the current profile session, and coalesce repeated failures for one instance for 60 seconds. When the frontend is present, clicking a failure notification opens access logs.
+
+Requests completed without approval use that same system notification channel in all window modes. The preference is enabled by default and can be changed independently per profile under Settings → General.
 
 Diagnostics are separate from business audit and remain exportable while disconnected. See [Diagnostics](diagnostics.md).
 

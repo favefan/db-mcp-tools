@@ -57,6 +57,19 @@ const schema = z.object({
 });
 type FormValues = z.infer<typeof schema>;
 export type SettingsSection = "general" | "server" | "agents" | "templates" | "data" | "about";
+async function setSystemNotification(enabled: boolean, save: (value: boolean) => void) {
+  if (!enabled || !isTauri()) {
+    save(enabled);
+    return;
+  }
+  try {
+    if ((await isPermissionGranted()) || (await requestPermission()) === "granted") save(true);
+    else toast.error("系统未授予通知权限");
+  } catch (error) {
+    toast.error(errorMessage(error));
+  }
+}
+
 export function Settings({
   section,
   title,
@@ -69,6 +82,9 @@ export function Settings({
   setTheme,
   notifications,
   setNotifications,
+  unapprovedRequestNotifications,
+  setUnapprovedRequestNotifications,
+  savingAppearance,
   upgrading = false,
   connectionError,
 }: {
@@ -83,6 +99,9 @@ export function Settings({
   setTheme: (s: string) => void;
   notifications: boolean;
   setNotifications: (v: boolean) => void;
+  unapprovedRequestNotifications: boolean;
+  setUnapprovedRequestNotifications: (v: boolean) => void;
+  savingAppearance: boolean;
   upgrading?: boolean;
   connectionError?: string;
 }) {
@@ -530,21 +549,23 @@ export function Settings({
                 type="checkbox"
                 role="switch"
                 checked={notifications}
-                disabled={!profile || busy}
-                onChange={async (e) => {
-                  if (!e.target.checked) {
-                    setNotifications(false);
-                    return;
-                  }
-                  try {
-                    const granted =
-                      (await isPermissionGranted()) || (await requestPermission()) === "granted";
-                    setNotifications(granted);
-                    if (!granted) toast.error("系统未授予通知权限");
-                  } catch (error) {
-                    toast.error(errorMessage(error));
-                  }
-                }}
+                disabled={!profile || busy || savingAppearance}
+                onChange={(e) => void setSystemNotification(e.target.checked, setNotifications)}
+              />
+            </label>
+            <label className="setting-toggle">
+              <span>
+                <strong>免审批请求通知</strong>
+                <small>免审批的数据库请求执行结束后发送系统通知</small>
+              </span>
+              <input
+                type="checkbox"
+                role="switch"
+                checked={unapprovedRequestNotifications}
+                disabled={!profile || busy || savingAppearance}
+                onChange={(e) =>
+                  void setSystemNotification(e.target.checked, setUnapprovedRequestNotifications)
+                }
               />
             </label>
           </div>

@@ -1,26 +1,26 @@
-# DB MCP Tools v1.0.16
+# DB MCP Tools v1.0.17
 
-MCP Server **1.0.16** adds dedicated tools for inspecting tables, views, primary keys, and indexes.
+DB MCP Tools **1.0.17** supports more SQL Server queries and adds desktop notification actions.
 
 ## Highlights
 
-- `list_views` lists authorized ordinary views and can filter by schema.
-- `describe_table` keeps its existing column fields and adds the object kind, column nullability, primary-key column order, and supported indexes.
-- Metadata follows the configured database scope, column permissions, and Mask deny rules. A primary key or index is omitted if any of its columns is hidden. The server reads metadata without querying business rows.
+- SQL Server queries can use derived tables, table value constructors, and `APPLY` in more forms. The MCP Server checks referenced tables and columns and applies configured Mask rules.
+- SQL approval notifications offer one-time approval and denial. On Windows, use the buttons while the banner is visible.
+- Requests completed without approval trigger a system notification by default. Manage this preference per profile in Settings → General.
 
 ## Downloads
 
 | File                                                         | Purpose                                               |
 | ------------------------------------------------------------ | ----------------------------------------------------- |
-| `db-mcp-tools-client-bundled-1.0.16-windows-amd64.setup.exe` | Desktop client with MCP Server 1.0.16                 |
-| `db-mcp-tools-client-none-1.0.16-windows-amd64.setup.exe`    | Desktop client for a separately maintained MCP Server |
-| `dbmcp-server-1.0.16-windows-amd64.zip`                      | MCP Server, CLI, and STDIO Bridge                     |
+| `db-mcp-tools-client-bundled-1.0.17-windows-amd64.setup.exe` | Desktop client with MCP Server 1.0.17                 |
+| `db-mcp-tools-client-none-1.0.17-windows-amd64.setup.exe`    | Desktop client for a separately maintained MCP Server |
+| `dbmcp-server-1.0.17-windows-amd64.zip`                      | MCP Server, CLI, and STDIO Bridge                     |
 | `SHA256SUMS`                                                 | Release attachment checksums                          |
 
 Client build manifests and `source-maps.zip` are also attached. Installers are unsigned. Public packages include PostgreSQL, MySQL, and SQL Server drivers. DM8 is available through an optional local build.
 
 ## Upgrading
 
-Update the MCP Server to 1.0.16 and reconnect the agent to refresh the MCP tool list. The bundled Windows installer updates managed local MCP Servers. Independently maintained servers use the standalone server package. The minimum client API compatibility remains 1.0.2.
+Update both the desktop client and MCP Server to 1.0.17 to receive notifications for requests completed without approval. The bundled Windows installer updates managed local MCP Servers. Independently maintained servers use the standalone server package. The minimum client API compatibility remains 1.0.2.
 
-See the [user guide](docs/user-guide.md), [supported metadata scope](docs/dependencies.md#sql-and-database-boundaries), and [changelog](CHANGELOG.md).
+See the [user guide](docs/user-guide.md), [SQL support](docs/dependencies.md#sql-and-database-boundaries), and [changelog](CHANGELOG.md).

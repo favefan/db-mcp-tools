@@ -4,6 +4,12 @@ Notable changes for users and contributors, listed from newest to oldest.
 
 ## [Unreleased]
 
+## [1.0.17] - 2026-12-01
+
+- Analyze more SQL Server queries with derived tables, table value constructors, and `APPLY`, while keeping table and column authorization and Mask lineage.
+- Send desktop notifications for database requests completed without approval. The new setting is enabled by default for every profile.
+- Add one-time approval and denial actions to SQL approval system notifications.
+
 ## [1.0.16] - 2026-11-26
 
 - Add `list_views` for authorized ordinary views. Expand `describe_table` to report object kind, column nullability, ordered primary keys, and supported indexes while preserving the existing column fields.

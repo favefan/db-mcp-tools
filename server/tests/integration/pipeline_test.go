@@ -30,6 +30,19 @@ func (a authTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(r)
 }
 
+func assertUnapprovedCompletion(t *testing.T, events <-chan app.Event, want app.UnapprovedRequestCompletion) {
+	t.Helper()
+	var completions []app.UnapprovedRequestCompletion
+	for len(events) > 0 {
+		if completion := (<-events).UnapprovedRequest; completion != nil {
+			completions = append(completions, *completion)
+		}
+	}
+	if len(completions) != 1 || completions[0] != want {
+		t.Fatalf("completion events = %#v, want only %#v", completions, want)
+	}
+}
+
 func TestContainerPipeline(t *testing.T) {
 	if os.Getenv("DBMCP_TEST_CONTAINER") != "1" {
 		t.Skip("requires a newly created disposable database container")
@@ -96,13 +109,24 @@ func TestContainerPipeline(t *testing.T) {
 	if err != nil || visible != 4 {
 		t.Fatalf("catalog %d: %v", len(cols), err)
 	}
-	res, err := a.Query(ctx, identity, query("SELECT email AS e,password FROM "+table+" ORDER BY id", "read", "db_query"))
+	read := query("SELECT email AS e,password FROM "+table+" ORDER BY id", "read", "db_query")
+	events, unsubscribe := a.Subscribe()
+	defer unsubscribe()
+	res, err := a.Query(ctx, identity, read)
 	if err != nil || res.Status != "succeeded" {
 		t.Fatalf("query %#v: %v", res, err)
 	}
 	if res.Rows[0][0] != "[EMAIL]" || res.Rows[0][1] != "[REDACTED]" {
 		t.Fatalf("mask bypass: %#v", res.Rows)
 	}
+	if retry, err := a.Query(ctx, identity, read); err != nil || retry.RequestID != res.RequestID {
+		t.Fatalf("read retry: %#v %v", retry, err)
+	}
+	assertUnapprovedCompletion(t, events, app.UnapprovedRequestCompletion{
+		RequestID: res.RequestID, InstanceID: i.ID, InstanceName: i.Name,
+		Database: i.Connection.Database, Operation: "select", Status: "succeeded", EntityName: e.Name,
+	})
+	unsubscribe()
 	audits, err := s.Audits(e.ID, i.ID, "succeeded", 0)
 	if err != nil || len(audits) == 0 {
 		t.Fatal("missing successful audit", err)
@@ -110,6 +134,17 @@ func TestContainerPipeline(t *testing.T) {
 	detail, err := s.AuditDetail(audits[0].ID)
 	if err != nil || detail.Request == nil || detail.Request.SQL == "" || detail.Request.Result == nil || detail.Request.Result.RowCount != len(res.Rows) || len(detail.Request.Result.Masks) != 2 {
 		t.Fatalf("request detail: %#v %v", detail, err)
+	}
+	if driver == "sqlserver" {
+		sql := "WITH ids AS (SELECT v.id FROM (VALUES (1), (2)) AS v(id)), " +
+			"data AS (SELECT u.id, x.contact FROM " + table + " AS u JOIN ids AS i ON u.id=i.id " +
+			"CROSS APPLY (VALUES (UPPER(u.email))) AS x(contact)) " +
+			"SELECT MAX(data.contact) AS contact FROM data"
+		complexRead, err := a.Query(ctx, identity, query(sql, "complex-read", "db_query"))
+		if err != nil || complexRead.Status != "succeeded" || len(complexRead.Rows) != 1 ||
+			len(complexRead.Rows[0]) != 1 || complexRead.Rows[0][0] != "[REDACTED]" {
+			t.Fatalf("complex SQL Server read with Mask: %#v %v", complexRead, err)
+		}
 	}
 	active, err := s.Request(res.RequestID, true)
 	if err != nil || active.Query != nil {
@@ -279,6 +314,8 @@ func TestContainerPipeline(t *testing.T) {
 			}
 		}
 	}
+	events, unsubscribe = a.Subscribe()
+	defer unsubscribe()
 	remember := query("UPDATE "+table+" SET counter=counter+1 WHERE id="+parameter, "remember-one", "db_execute", 2)
 	next, err := a.Query(ctx, identity, remember)
 	if err != nil || next.Status != "pending" {
@@ -296,6 +333,11 @@ func TestContainerPipeline(t *testing.T) {
 	if err != nil || next.Status != "succeeded" {
 		t.Fatalf("remembered scope %#v %v", next, err)
 	}
+	assertUnapprovedCompletion(t, events, app.UnapprovedRequestCompletion{
+		RequestID: next.RequestID, InstanceID: i.ID, InstanceName: i.Name,
+		Database: i.Connection.Database, Operation: "update", Status: "succeeded", EntityName: e.Name,
+	})
+	unsubscribe()
 	if err = db.QueryRowContext(ctx, "SELECT counter FROM "+table+" WHERE id=2").Scan(&count); err != nil || count != 2 {
 		t.Fatalf("remembered write count=%d %v", count, err)
 	}

@@ -10,7 +10,18 @@ import (
 
 // Events contain only administrator-visible summaries, never SQL or parameters.
 type Event struct {
-	Failure *DatabaseFailure
+	Failure           *DatabaseFailure
+	UnapprovedRequest *UnapprovedRequestCompletion
+}
+
+type UnapprovedRequestCompletion struct {
+	RequestID    string `json:"request_id"`
+	InstanceID   string `json:"instance_id"`
+	InstanceName string `json:"instance_name"`
+	Database     string `json:"database"`
+	Operation    string `json:"operation"`
+	Status       string `json:"status"`
+	EntityName   string `json:"entity_name,omitempty"`
 }
 
 type DatabaseFailure struct {

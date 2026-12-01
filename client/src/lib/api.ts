@@ -31,6 +31,7 @@ export interface Profile {
 export interface DesktopPreferences {
   theme: "system" | "light" | "dark";
   notifications: boolean;
+  unapproved_request_notifications: boolean;
   close_to_tray: boolean;
   close_behavior: "ask" | "tray" | "exit";
   lightweight_mode: boolean;
@@ -41,12 +42,14 @@ export const setDesktopPreferences = (
   lightweightMode: boolean,
   theme?: string,
   notifications?: boolean,
+  unapprovedRequestNotifications?: boolean,
 ) =>
   invoke<DesktopPreferences>("set_desktop_preferences", {
     closeBehavior,
     lightweightMode,
     theme,
     notifications,
+    unapprovedRequestNotifications,
   });
 export interface Health {
   server_id: string;

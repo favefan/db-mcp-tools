@@ -12,6 +12,7 @@ import (
 
 	"dbmcp.local/server/internal/model"
 	"github.com/bytebase/omni/mssql"
+	mssqlast "github.com/bytebase/omni/mssql/ast"
 	mysqlparser "github.com/bytebase/omni/mysql/parser"
 	"github.com/bytebase/omni/oracle"
 	"github.com/bytebase/omni/pg"
@@ -262,6 +263,9 @@ func (a *analyzer) statement(n any, parent *scope, ctes map[string][]model.Outpu
 			return nil, err
 		}
 	}
+	if selectStmt, ok := n.(*mssqlast.SelectStmt); ok && selectStmt.Op != mssqlast.SetOpNone {
+		return a.sqlServerSet(selectStmt, s)
+	}
 	left, right := first(n, "Larg", "Left"), first(n, "Rarg", "Right")
 	if left != nil || right != nil {
 		if left == nil || right == nil {
@@ -275,10 +279,7 @@ func (a *analyzer) statement(n any, parent *scope, ctes map[string][]model.Outpu
 		if e != nil || len(l) != len(r) {
 			return nil, ErrUnsupported
 		}
-		for i := range l {
-			l[i].Sources = unique(append(l[i].Sources, r[i].Sources...))
-			l[i].Derived = true
-		}
+		mergeSetOutputs(l, r)
 		return l, nil
 	}
 	if p := field(n, "ParenSource"); p != nil {
@@ -289,7 +290,7 @@ func (a *analyzer) statement(n any, parent *scope, ctes map[string][]model.Outpu
 		if target == nil {
 			target = first(n, "Tables")
 		}
-		if err := a.from(s, target); err != nil {
+		if err := a.from(s, target, nil); err != nil {
 			return nil, err
 		}
 		if len(s.relations) != 1 {
@@ -308,7 +309,7 @@ func (a *analyzer) statement(n any, parent *scope, ctes map[string][]model.Outpu
 		}
 	}
 	for _, f := range []string{"FromClause", "From"} {
-		if err := a.from(s, field(n, f)); err != nil {
+		if err := a.from(s, field(n, f), nil); err != nil {
 			return nil, err
 		}
 	}
@@ -394,29 +395,26 @@ func (a *analyzer) statement(n any, parent *scope, ctes map[string][]model.Outpu
 			outputs = append(outputs, expanded...)
 			continue
 		}
-		sources, err := a.expr(s, expr, false)
-		if err != nil {
-			return nil, err
-		}
-		if name == "" && isref {
-			name = col
-		}
-		derived := !isref
-		outputType := ""
+		o := model.Output{Name: name, Derived: !isref}
 		if isref {
-			for _, rel := range s.relations {
-				for _, c := range rel.columns {
-					if a.equal(c.Name, col) && (table == "" || a.equal(table, rel.alias) || a.equal(table, rel.table)) {
-						derived = derived || c.Derived
-						outputType = c.Type
-					}
-				}
+			resolved, err := a.columnOutput(s, expr, sch, table, col, false)
+			if err != nil {
+				return nil, err
 			}
+			if o.Name == "" {
+				o.Name = col
+			}
+			o.Sources, o.Derived, o.Type = resolved.Sources, resolved.Derived, resolved.Type
+		} else {
+			sources, err := a.expr(s, expr, false)
+			if err != nil {
+				return nil, err
+			}
+			o.Sources = sources
 		}
-		o := model.Output{Name: name, Sources: sources, Derived: derived, Type: outputType}
 		outputs = append(outputs, o)
-		if name != "" {
-			s.aliases[name] = o
+		if o.Name != "" {
+			s.aliases[o.Name] = o
 		}
 	}
 	for _, f := range []string{"WhereClause", "Where", "GroupClause", "GroupByClause", "GroupBy", "HavingClause", "Having", "SortClause", "OrderByClause", "OrderBy", "WindowClause", "WindowDefs", "LimitOffset", "LimitCount", "Limit", "Top", "OffsetClause", "FetchClause", "FetchFirst", "QualifyClause", "ValuesLists"} {
@@ -426,6 +424,60 @@ func (a *analyzer) statement(n any, parent *scope, ctes map[string][]model.Outpu
 	}
 	return outputs, nil
 }
+
+func (a *analyzer) sqlServerSet(stmt *mssqlast.SelectStmt, s *scope) ([]model.Output, error) {
+	// Omni puts the leading WITH on the first operand and the final sorting and
+	// pagination clauses on the last operand of its right-nested set tree.
+	if stmt.Larg == nil {
+		return nil, ErrUnsupported
+	}
+	first := *stmt.Larg
+	if first.WithClause != nil && first.WithClause.CTEs != nil {
+		for _, c := range first.WithClause.CTEs.Items {
+			if err := a.cte(s, c); err != nil {
+				return nil, err
+			}
+		}
+	}
+	first.WithClause = nil
+	outputs, err := a.statement(&first, s.outer, s.ctes)
+	if err != nil {
+		return nil, err
+	}
+	for part := stmt.Rarg; part != nil; part = part.Rarg {
+		operand := part.Larg
+		if part.Op == mssqlast.SetOpNone {
+			last := *part
+			last.OrderByClause, last.OffsetClause, last.FetchClause = nil, nil, nil
+			operand = &last
+		}
+		if operand == nil {
+			return nil, ErrUnsupported
+		}
+		columns, err := a.statement(operand, s.outer, s.ctes)
+		if err != nil {
+			return nil, err
+		}
+		if len(outputs) != len(columns) {
+			return nil, ErrUnsupported
+		}
+		mergeSetOutputs(outputs, columns)
+		if part.Op == mssqlast.SetOpNone {
+			resultScope := &scope{relations: []relation{{columns: outputs}}, ctes: s.ctes}
+			_, err = a.expr(resultScope, []any{part.OrderByClause, part.OffsetClause, part.FetchClause}, false)
+			return outputs, err
+		}
+	}
+	return nil, ErrUnsupported
+}
+
+func mergeSetOutputs(left, right []model.Output) {
+	for i := range left {
+		left[i].Sources = unique(append(left[i].Sources, right[i].Sources...))
+		left[i].Derived = true
+	}
+}
+
 func (a *analyzer) cte(s *scope, c any) error {
 	if present(c, "Recursive", "Cterecursive", "SearchClause", "CycleClause", "Search", "Cycle") {
 		return ErrUnsupported
@@ -454,7 +506,7 @@ func (a *analyzer) cte(s *scope, c any) error {
 	s.ctes[name] = o
 	return nil
 }
-func (a *analyzer) from(s *scope, n any) error {
+func (a *analyzer) from(s *scope, n any, lateral *scope) error {
 	for _, t := range items(n) {
 		switch kind(t) {
 		case "RangeVar", "TableRef", "ObjectName":
@@ -534,10 +586,19 @@ func (a *analyzer) from(s *scope, n any) error {
 			if present(t, "IsNatural", "UsingClause", "Using", "Alias", "Hint") {
 				return ErrUnsupported
 			}
-			if err := a.from(s, first(t, "Larg", "Left")); err != nil {
+			start := len(s.relations)
+			if err := a.from(s, first(t, "Larg", "Left"), lateral); err != nil {
 				return err
 			}
-			if err := a.from(s, first(t, "Rarg", "Right")); err != nil {
+			rightScope := lateral
+			if join, ok := t.(*mssqlast.JoinClause); ok && (join.Type == mssqlast.JoinCrossApply || join.Type == mssqlast.JoinOuterApply) {
+				outer := lateral
+				if outer == nil {
+					outer = s.outer
+				}
+				rightScope = &scope{relations: s.relations[start:], outer: outer, ctes: s.ctes}
+			}
+			if err := a.from(s, first(t, "Rarg", "Right"), rightScope); err != nil {
 				return err
 			}
 			if _, err := a.expr(s, first(t, "Quals", "Condition"), false); err != nil {
@@ -564,11 +625,23 @@ func (a *analyzer) from(s *scope, n any) error {
 			}
 			s.relations = append(s.relations, relation{alias: al, columns: o})
 		case "AliasedTableRef":
-			if present(t, "Columns", "WithTable", "TableSample", "Hints") {
+			if present(t, "WithTable", "TableSample", "Hints") {
+				return ErrUnsupported
+			}
+			if ref, ok := t.(*mssqlast.AliasedTableRef); ok {
+				switch ref.Table.(type) {
+				case *mssqlast.SubqueryExpr, *mssqlast.ValuesClause:
+					if err := a.sqlServerDerived(s, ref, lateral); err != nil {
+						return err
+					}
+					continue
+				}
+			}
+			if present(t, "Columns") {
 				return ErrUnsupported
 			}
 			start := len(s.relations)
-			if err := a.from(s, field(t, "Table")); err != nil {
+			if err := a.from(s, field(t, "Table"), lateral); err != nil {
 				return err
 			}
 			if len(s.relations) != start+1 {
@@ -581,6 +654,51 @@ func (a *analyzer) from(s *scope, n any) error {
 		}
 	}
 	return nil
+}
+
+func (a *analyzer) sqlServerDerived(s *scope, ref *mssqlast.AliasedTableRef, lateral *scope) error {
+	names := stringsIn(ref.Columns)
+	var columns []model.Output
+	var err error
+	switch table := ref.Table.(type) {
+	case *mssqlast.SubqueryExpr:
+		columns, err = a.statement(table.Query, lateral, s.ctes)
+	case *mssqlast.ValuesClause:
+		columns, err = a.valuesTable(table, len(names), &scope{outer: lateral, ctes: s.ctes})
+	}
+	if err != nil {
+		return err
+	}
+	if len(names) > 0 && len(names) != len(columns) {
+		return ErrUnsupported
+	}
+	for i, name := range names {
+		columns[i].Name = name
+	}
+	s.relations = append(s.relations, relation{alias: ref.Alias, columns: columns})
+	return nil
+}
+
+func (a *analyzer) valuesTable(v *mssqlast.ValuesClause, width int, s *scope) ([]model.Output, error) {
+	if width == 0 || v.Rows == nil || len(v.Rows.Items) == 0 {
+		return nil, ErrUnsupported
+	}
+	columns := make([]model.Output, width)
+	for _, row := range v.Rows.Items {
+		values, ok := row.(*mssqlast.List)
+		if !ok || len(values.Items) != len(columns) {
+			return nil, ErrUnsupported
+		}
+		for i, expr := range values.Items {
+			sources, err := a.expr(s, expr, false)
+			if err != nil {
+				return nil, err
+			}
+			columns[i].Derived = true
+			columns[i].Sources = unique(append(columns[i].Sources, sources...))
+		}
+	}
+	return columns, nil
 }
 func (a *analyzer) column(n any) (sch, table, col string, ok bool) {
 	switch kind(n) {
@@ -610,16 +728,29 @@ func (a *analyzer) column(n any) (sch, table, col string, ok bool) {
 	}
 	return "", "", "", false
 }
-func (a *analyzer) resolve(s *scope, sch, table, col string, aliases bool) ([]model.Source, error) {
+func (a *analyzer) columnOutput(s *scope, n any, sch, table, col string, aliases bool) (model.Output, error) {
+	if a.driver == "mysql" && sch != "" && sch != a.database {
+		return model.Output{}, ErrUnsupported
+	}
+	if catalog := text(n, "Database"); catalog != "" && catalog != a.database {
+		return model.Output{}, ErrUnsupported
+	}
+	if present(n, "Server") {
+		return model.Output{}, ErrUnsupported
+	}
+	return a.resolve(s, sch, table, col, aliases)
+}
+
+func (a *analyzer) resolve(s *scope, sch, table, col string, aliases bool) (model.Output, error) {
 	if col == "" || col == "*" {
-		return nil, ErrUnsupported
+		return model.Output{}, ErrUnsupported
 	}
 	var found []model.Output
 	for _, r := range s.relations {
 		if a.driver == "sqlserver" && (r.alias == "inserted" || r.alias == "deleted") && table != r.alias {
 			continue
 		}
-		if table != "" && !a.equal(table, r.alias) && !a.equal(table, r.table) {
+		if table != "" && !a.equal(table, r.alias) && (a.driver == "sqlserver" || !a.equal(table, r.table)) {
 			continue
 		}
 		if sch != "" && !a.equal(sch, r.schema) {
@@ -642,10 +773,10 @@ func (a *analyzer) resolve(s *scope, sch, table, col string, aliases bool) ([]mo
 		return a.resolve(s.outer, sch, table, col, false)
 	}
 	if len(found) != 1 {
-		return nil, fmt.Errorf("column source is ambiguous or unknown")
+		return model.Output{}, fmt.Errorf("column source is ambiguous or unknown")
 	}
 	a.info.Reads = unique(append(a.info.Reads, found[0].Sources...))
-	return found[0].Sources, nil
+	return found[0], nil
 }
 func (a *analyzer) star(s *scope, sch, table string) ([]model.Output, error) {
 	out := []model.Output{}
@@ -653,7 +784,7 @@ func (a *analyzer) star(s *scope, sch, table string) ([]model.Output, error) {
 		if a.driver == "sqlserver" && (r.alias == "inserted" || r.alias == "deleted") && table != r.alias {
 			continue
 		}
-		if table != "" && !a.equal(table, r.alias) && !a.equal(table, r.table) {
+		if table != "" && !a.equal(table, r.alias) && (a.driver == "sqlserver" || !a.equal(table, r.table)) {
 			continue
 		}
 		if sch != "" && !a.equal(sch, r.schema) {
@@ -705,16 +836,8 @@ func (a *analyzer) expr(s *scope, n any, aliases bool) ([]model.Source, error) {
 	}
 	k := kind(n)
 	if sch, t, c, ok := a.column(n); ok {
-		if a.driver == "mysql" && sch != "" && sch != a.database {
-			return nil, ErrUnsupported
-		}
-		if catalog := text(n, "Database"); catalog != "" && catalog != a.database {
-			return nil, ErrUnsupported
-		}
-		if present(n, "Server") {
-			return nil, ErrUnsupported
-		}
-		return a.resolve(s, sch, t, c, aliases)
+		o, err := a.columnOutput(s, n, sch, t, c, aliases)
+		return o.Sources, err
 	}
 	if operation(n) != "" {
 		if operation(n) != "select" {
@@ -767,7 +890,7 @@ func (a *analyzer) expr(s *scope, n any, aliases bool) ([]model.Source, error) {
 		}
 		return out, nil
 	}
-	if k == "TypeCast" || k == "CastExpr" || k == "ConvertExpr" {
+	if k == "TypeCast" || k == "CastExpr" || k == "ConvertExpr" || k == "TryCastExpr" || k == "TryConvertExpr" {
 		// User-defined casts may execute user code. Only primitive data types.
 		t := first(n, "TypeName", "DataType", "Type")
 		names := stringsIn(first(t, "Names"))
@@ -775,10 +898,10 @@ func (a *analyzer) expr(s *scope, n any, aliases bool) ([]model.Source, error) {
 		if len(names) > 0 {
 			name = names[len(names)-1]
 		}
-		if !slices.Contains(strings.Fields("text varchar nvarchar char nchar integer int int2 int4 int8 bigint smallint numeric decimal float real float4 float8 double boolean bool date timestamp timestamptz time json jsonb"), strings.ToLower(name)) {
+		if present(t, "Schema") || !slices.Contains(strings.Fields("text varchar nvarchar char nchar integer int int2 int4 int8 bigint smallint numeric decimal float real float4 float8 double boolean bool date timestamp timestamptz time json jsonb"), strings.ToLower(name)) {
 			return nil, ErrUnsupported
 		}
-		return a.expr(s, first(n, "Arg", "Expr", "Value"), aliases)
+		return a.expr(s, []any{first(n, "Arg", "Expr", "Value"), field(n, "Style")}, aliases)
 	}
 	if !slices.Contains(expressionKinds, k) {
 		return nil, fmt.Errorf("unsupported expression: %s", k)

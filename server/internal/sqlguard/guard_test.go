@@ -101,6 +101,85 @@ func TestDerivedLineageSurvivesScopes(t *testing.T) {
 	}
 }
 
+func TestSQLServerDerivedTablesAndApply(t *testing.T) {
+	info, err := Analyze("sqlserver", "app", "dbo", `WITH labels AS (
+		SELECT v.id, CAST(v.label AS char(5)) COLLATE Chinese_PRC_CI_AS AS label
+		FROM (VALUES (1, 'one'), (2, 'two')) AS v(id, label)
+	)
+	SELECT l.label, v.value, v.category
+	FROM labels AS l
+	JOIN dbo.users AS u ON u.id = l.id
+	CROSS APPLY (VALUES (u.email, 1), (u.password, 2)) AS v(value, category)
+	ORDER BY l.label`, catalog("dbo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	email := model.Source{Schema: "dbo", Table: "users", Column: "email"}
+	password := model.Source{Schema: "dbo", Table: "users", Column: "password"}
+	id := model.Source{Schema: "dbo", Table: "users", Column: "id"}
+	if len(info.Outputs) != 3 || len(info.Outputs[0].Sources) != 0 || len(info.Outputs[2].Sources) != 0 ||
+		!info.Outputs[1].Derived || !slices.Equal(info.Outputs[1].Sources, []model.Source{email, password}) {
+		t.Fatalf("unexpected VALUES lineage: %#v", info.Outputs)
+	}
+	for _, source := range []model.Source{email, password, id} {
+		if !slices.Contains(info.Reads, source) {
+			t.Fatalf("missing source %#v in %#v", source, info.Reads)
+		}
+	}
+
+	info, err = Analyze("sqlserver", "app", "dbo", `SELECT v.result
+		FROM (SELECT upper(email) AS value FROM dbo.users) AS u(alias)
+		OUTER APPLY (SELECT u.alias) AS v(result)`, catalog("dbo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(info.Outputs) != 1 || !info.Outputs[0].Derived || !slices.Equal(info.Outputs[0].Sources, []model.Source{email}) {
+		t.Fatalf("correlated SELECT lost derived lineage: %#v", info.Outputs)
+	}
+
+	for _, q := range []string{
+		`SELECT v.value FROM dbo.users u JOIN (SELECT u.password) v(value) ON 1=1`,
+		`SELECT v.value FROM dbo.users u, dbo.orders o CROSS APPLY (VALUES (u.password)) v(value)`,
+		`SELECT v.value FROM dbo.users u CROSS APPLY (VALUES (u.email), (u.missing)) v(value)`,
+		`SELECT v.value FROM dbo.users u CROSS APPLY (VALUES (dbo.f(u.email))) v(value)`,
+	} {
+		if _, err := Analyze("sqlserver", "app", "dbo", q, catalog("dbo")); err == nil {
+			t.Fatalf("accepted unresolved or unsupported source: %s", q)
+		}
+	}
+}
+
+func TestSQLServerConvertStyleHasSource(t *testing.T) {
+	info, err := Analyze("sqlserver", "app", "dbo", `SELECT CONVERT(date, '20200101', u.id) AS d FROM dbo.users u`, catalog("dbo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := model.Source{Schema: "dbo", Table: "users", Column: "id"}
+	if len(info.Outputs) != 1 || !info.Outputs[0].Derived || !slices.Equal(info.Outputs[0].Sources, []model.Source{id}) || !slices.Contains(info.Reads, id) {
+		t.Fatalf("conversion style lost lineage: %#v", info)
+	}
+}
+
+func TestSQLServerSetOrderUsesFirstOutputNames(t *testing.T) {
+	const query = `WITH selected AS (SELECT id, email FROM dbo.users)
+		SELECT email AS address, id AS sort_id FROM selected
+		UNION ALL SELECT email, id FROM selected
+		UNION ALL SELECT password AS alternate, id FROM dbo.orders
+		ORDER BY sort_id, address OFFSET 1 ROWS FETCH NEXT 5 ROWS ONLY`
+	info, err := Analyze("sqlserver", "app", "dbo", query, catalog("dbo"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sources := []model.Source{{Schema: "dbo", Table: "users", Column: "email"}, {Schema: "dbo", Table: "orders", Column: "password"}}
+	if len(info.Outputs) != 2 || info.Outputs[0].Name != "address" || !info.Outputs[0].Derived || !slices.Equal(info.Outputs[0].Sources, sources) {
+		t.Fatalf("set output lost lineage: %#v", info.Outputs)
+	}
+	if _, err := Analyze("sqlserver", "app", "dbo", `SELECT id AS sort_id FROM dbo.users
+		UNION ALL SELECT id AS alternate FROM dbo.orders ORDER BY alternate`, catalog("dbo")); err == nil {
+		t.Fatal("accepted final ORDER BY name outside the set output")
+	}
+}
+
 func TestCaseSensitiveResourcesDoNotMerge(t *testing.T) {
 	for _, driver := range []string{"mysql", "sqlserver", "dm"} {
 		columns := []model.Column{{Schema: "app", Table: "Users", Name: "id"}, {Schema: "app", Table: "users", Name: "id"}}

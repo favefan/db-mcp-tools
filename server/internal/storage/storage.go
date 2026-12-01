@@ -549,6 +549,12 @@ func (s *Store) CreateRequest(v model.Request, q model.Query) (model.Request, bo
 	}
 	return old, false, nil
 }
+
+type requestRecord struct {
+	*model.Request
+	WithoutApproval bool `json:"without_approval,omitempty"`
+}
+
 func (s *Store) Request(id string, payload bool) (model.Request, error) {
 	var v model.Request
 	var body, status string
@@ -557,9 +563,11 @@ func (s *Store) Request(id string, payload bool) (model.Request, error) {
 	if err != nil {
 		return v, err
 	}
-	if err = json.Unmarshal([]byte(body), &v); err != nil {
+	record := requestRecord{Request: &v}
+	if err = json.Unmarshal([]byte(body), &record); err != nil {
 		return v, err
 	}
+	v.WithoutApproval = record.WithoutApproval
 	v.Status = status
 	if (status == "pending" || status == "approved") && v.ExpiresAt <= time.Now().UTC().Format(time.RFC3339) {
 		res, err := s.DB.Exec("UPDATE requests SET status='expired',payload=NULL WHERE id=? AND status=?", id, status)
@@ -652,7 +660,7 @@ func requestBody(v model.Request) string {
 	v.AgentReason = ""
 	v.Result = nil
 	v.ParameterJSON = ""
-	return encode(v)
+	return encode(requestRecord{Request: &v, WithoutApproval: v.WithoutApproval})
 }
 func (s *Store) Finish(id string, r model.Result) error {
 	r.RequestID = id

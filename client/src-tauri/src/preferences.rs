@@ -15,6 +15,7 @@ pub enum CloseBehavior {
 pub struct Preferences {
     pub theme: String,
     pub notifications: bool,
+    pub unapproved_request_notifications: bool,
     pub close_to_tray: bool,
     pub close_behavior: CloseBehavior,
     pub lightweight_mode: bool,
@@ -25,6 +26,7 @@ impl Default for Preferences {
         Self {
             theme: "system".into(),
             notifications: false,
+            unapproved_request_notifications: true,
             close_to_tray: false,
             close_behavior: CloseBehavior::Ask,
             lightweight_mode: false,
@@ -119,5 +121,19 @@ mod tests {
             CloseBehavior::Exit
         );
         assert!(load(&path, true).unwrap().lightweight_mode);
+    }
+
+    #[test]
+    fn completion_notifications_default_on_and_preserve_opt_out() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("preferences.json");
+        fs::write(&path, r#"{"notifications":false}"#).unwrap();
+        let mut old = load(&path, false).unwrap();
+        assert!(old.unapproved_request_notifications);
+        assert!(!old.notifications);
+
+        old.unapproved_request_notifications = false;
+        save(&path, &old).unwrap();
+        assert!(!load(&path, false).unwrap().unapproved_request_notifications);
     }
 }

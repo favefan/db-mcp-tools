@@ -58,6 +58,7 @@ export function Profiles({
       preferences: {
         theme: "system",
         notifications: false,
+        unapproved_request_notifications: true,
         close_behavior: "ask",
         close_to_tray: false,
         lightweight_mode: false,

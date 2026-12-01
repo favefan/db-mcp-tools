@@ -96,6 +96,7 @@ let profile: Profile = {
   preferences: {
     theme: "system",
     notifications: false,
+    unapproved_request_notifications: true,
     close_to_tray: false,
     close_behavior: "ask",
     lightweight_mode: false,
@@ -472,6 +473,7 @@ export async function previewInvoke(
         preferences = {
           theme: "system",
           notifications: false,
+          unapproved_request_notifications: true,
           close_to_tray: false,
           close_behavior: "ask",
           lightweight_mode: false,
@@ -505,6 +507,8 @@ export async function previewInvoke(
       preferences.close_behavior = args.closeBehavior as Profile["preferences"]["close_behavior"];
       if (args.theme) preferences.theme = args.theme as Profile["preferences"]["theme"];
       if (typeof args.notifications === "boolean") preferences.notifications = args.notifications;
+      if (typeof args.unapprovedRequestNotifications === "boolean")
+        preferences.unapproved_request_notifications = args.unapprovedRequestNotifications;
       preferences.close_to_tray = args.closeBehavior === "tray";
       preferences.lightweight_mode = Boolean(args.lightweightMode);
       result = preferences;

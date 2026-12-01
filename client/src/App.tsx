@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { onAction, sendNotification } from "@tauri-apps/plugin-notification";
+import { onAction } from "@tauri-apps/plugin-notification";
 import {
   Database,
   Users,
@@ -76,7 +76,6 @@ export default function App() {
   const wasConnected = useRef(false);
   const settledProfile = useRef<string | null>(null);
   const importedLegacy = useRef(false);
-  const seen = useRef(new Set<string>());
   const bootstrapped = useRef(false);
   const [upgrading, setUpgrading] = useState("");
   const client = useQueryClient();
@@ -85,7 +84,6 @@ export default function App() {
       if (next.generation < generation.current) return;
       if (next.generation !== generation.current || next.connected !== wasConnected.current) {
         client.clear();
-        seen.current.clear();
         setApprovalTarget(undefined);
         if (!next.busy) {
           if (!next.connected) setPage(4);
@@ -105,7 +103,11 @@ export default function App() {
     [client],
   );
   const refreshSession = useCallback(() => getSession().then(applySession), [applySession]);
-  const saveAppearance = async (nextTheme: string, nextNotifications: boolean) => {
+  const saveAppearance = async (
+    nextTheme?: string,
+    nextNotifications?: boolean,
+    nextUnapprovedRequestNotifications?: boolean,
+  ) => {
     if (!session?.current || savingAppearance) return;
     setSavingAppearance(true);
     try {
@@ -114,6 +116,7 @@ export default function App() {
         session.preferences.lightweight_mode,
         nextTheme,
         nextNotifications,
+        nextUnapprovedRequestNotifications,
       );
       await refreshSession();
     } catch (e) {
@@ -165,37 +168,32 @@ export default function App() {
     (approvals.data?.filter((a) => a.status === "pending").length ?? 0) +
     (registrations.data?.filter((r) => r.status === "pending").length ?? 0);
   useEffect(() => {
+    if (!isTauri() || !approvals.data || !registrations.data) return;
     const waiting = [
-      ...(approvals.data?.filter((a) => a.status === "pending") ?? []),
-      ...(registrations.data?.filter((r) => r.status === "pending") ?? []),
+      ...approvals.data
+        .filter((a) => a.status === "pending")
+        .map(({ id, database, operation, agent_reason }) => ({
+          id,
+          database,
+          operation,
+          agent_reason,
+        })),
+      ...registrations.data
+        .filter((r) => r.status === "pending")
+        .map(({ id }) => ({ id, registration: true })),
     ];
-    const added = waiting.filter((a) => !seen.current.has(a.id));
-    seen.current = new Set(waiting.map((a) => a.id));
-    if (isTauri())
-      void invoke("sync_notifications", {
-        enabled: notifications,
-        pendingIds: waiting.map((a) => a.id),
-      }).catch(() => {});
-    if (notifications && added.length && isTauri()) {
-      for (const item of added)
-        sendNotification({
-          title: "DB MCP Tools · 操作待审批",
-          body:
-            "agent_reason" in item && item.agent_reason
-              ? `请求说明（Agent 提供）：${item.agent_reason}`
-              : "新请求等待处理，请打开待审批页面。",
-        });
-    }
-  }, [approvals.data, registrations.data, notifications]);
+    void invoke("sync_notifications", { pending: waiting }).catch(() => {});
+  }, [approvals.data, registrations.data]);
   useEffect(() => {
     if (!isTauri()) return;
     const listener = onAction((event) => {
       const extra = event.notification?.extra ?? {};
-      if (extra.destination === "logs") {
-        if (extra.profile_id !== settledProfile.current || extra.generation !== generation.current)
-          return;
-        setPage(3);
-      } else setPage(2);
+      if (event.actionId !== "tap" && event.actionId !== "open-approvals") return;
+      if (extra.profile_id !== settledProfile.current || extra.generation !== generation.current)
+        return;
+      if (extra.destination === "logs") setPage(3);
+      else if (extra.destination === "approvals") setPage(2);
+      else return;
       void getCurrentWindow().show();
       void getCurrentWindow().setFocus();
     });
@@ -446,11 +444,16 @@ export default function App() {
               session={session}
               onSessionChange={applySession}
               theme={theme}
-              setTheme={(value) => void saveAppearance(value, notifications)}
+              setTheme={(value) => void saveAppearance(value)}
               notifications={notifications}
-              setNotifications={(v) => {
-                void saveAppearance(theme, v);
-              }}
+              setNotifications={(v) => void saveAppearance(undefined, v)}
+              unapprovedRequestNotifications={
+                session?.preferences.unapproved_request_notifications ?? true
+              }
+              setUnapprovedRequestNotifications={(v) =>
+                void saveAppearance(undefined, undefined, v)
+              }
+              savingAppearance={savingAppearance}
             />
           )}
         </main>

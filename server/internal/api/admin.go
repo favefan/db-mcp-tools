@@ -561,10 +561,14 @@ func Admin(a *app.App, stop func(), mode string) http.Handler {
 			case <-r.Context().Done():
 				return
 			case event := <-changes:
-				if event.Failure != nil {
+				switch {
+				case event.Failure != nil:
 					body, _ := json.Marshal(event.Failure)
 					_, _ = fmt.Fprintf(w, "event: database-failed\ndata: %s\n\n", body)
-				} else {
+				case event.UnapprovedRequest != nil:
+					body, _ := json.Marshal(event.UnapprovedRequest)
+					_, _ = fmt.Fprintf(w, "event: unapproved-request-completed\ndata: %s\n\n", body)
+				default:
 					_, _ = fmt.Fprint(w, "event: changed\ndata: {}\n\n")
 				}
 				f.Flush()

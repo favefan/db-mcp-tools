@@ -12,7 +12,7 @@ import (
 	"strings"
 )
 
-const Version = "1.0.16"
+const Version = "1.0.17"
 const APIVersion = 1
 
 func ID() string {
@@ -345,6 +345,7 @@ type Request struct {
 	ClientRequestID  string   `json:"client_request_id"`
 	Digest           string   `json:"digest"`
 	Status           string   `json:"status"`
+	WithoutApproval  bool     `json:"-"`
 	Operation        string   `json:"operation"`
 	Tables           []Source `json:"tables"`
 	CreatedAt        string   `json:"created_at"`

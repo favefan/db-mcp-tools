@@ -169,6 +169,8 @@ Database access failures during preparation are recorded as `failed`, before app
 
 The authenticated Admin SSE stream additionally emits `database-failed` with `request_id`, `instance_id`, `instance_name`, `database`, `phase` (`preparation`, `recheck`, or `execution`), and a safe `reason`. It contains no SQL or parameters. Both foreground and lightweight mode use the same desktop notification channel as new approvals. Repeated failures for one instance are coalesced for 60 seconds. These live alerts are not replayed after an event-stream disconnect; access logs remain authoritative.
 
+The same stream emits `unapproved-request-completed` after a request that ran without an approval prompt reaches an execution outcome. The event includes the request, instance, database, operation, status, and agent name when available. The event carries no SQL, parameters, or result data.
+
 Write `RETURNING` / `OUTPUT` values use the same output path. `db_query` accepts queries and `db_execute` authorized DML; changing tool names cannot bypass policy. Schema tools filter visibility and exclude denied columns. Describe returns no sample values.
 
 Enforce byte limits while constructing results rather than loading everything first. At the limit, close rows and return `truncated=true` with a reason. The 15-second execution timeout excludes human approval.
