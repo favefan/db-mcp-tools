@@ -45,11 +45,13 @@ export const setDesktopPreferences = (
   unapprovedRequestNotifications?: boolean,
 ) =>
   invoke<DesktopPreferences>("set_desktop_preferences", {
-    closeBehavior,
-    lightweightMode,
-    theme,
-    notifications,
-    unapprovedRequestNotifications,
+    update: {
+      closeBehavior,
+      lightweightMode,
+      theme,
+      notifications,
+      unapprovedRequestNotifications,
+    },
   });
 export interface Health {
   server_id: string;

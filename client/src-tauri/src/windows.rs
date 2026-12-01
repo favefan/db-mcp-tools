@@ -209,21 +209,34 @@ pub fn close_requested(window: &tauri::Window) {
     }
 }
 
-#[tauri::command]
-pub async fn set_desktop_preferences(
-    app: tauri::AppHandle,
-    state: State<'_, Desktop>,
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DesktopPreferenceUpdate {
     close_behavior: preferences::CloseBehavior,
     lightweight_mode: bool,
     theme: Option<String>,
     notifications: Option<bool>,
     unapproved_request_notifications: Option<bool>,
+}
+
+#[tauri::command]
+pub async fn set_desktop_preferences(
+    app: tauri::AppHandle,
+    state: State<'_, Desktop>,
+    update: DesktopPreferenceUpdate,
     session: profiles::Stamp,
 ) -> Result<preferences::Preferences, String> {
     let _guard = state.operations.write("保存外观与行为").await?;
     if !profiles::matches(&state, &session) {
         return Err("会话已改变".into());
     }
+    let DesktopPreferenceUpdate {
+        close_behavior,
+        lightweight_mode,
+        theme,
+        notifications,
+        unapproved_request_notifications,
+    } = update;
     let mut next = state.preferences.lock().map_err(|e| e.to_string())?.clone();
     next.close_to_tray = close_behavior == preferences::CloseBehavior::Tray;
     next.close_behavior = close_behavior;

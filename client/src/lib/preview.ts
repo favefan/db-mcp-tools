@@ -503,16 +503,19 @@ export async function previewInvoke(
     case "get_preferences":
       result = preferences;
       break;
-    case "set_desktop_preferences":
-      preferences.close_behavior = args.closeBehavior as Profile["preferences"]["close_behavior"];
-      if (args.theme) preferences.theme = args.theme as Profile["preferences"]["theme"];
-      if (typeof args.notifications === "boolean") preferences.notifications = args.notifications;
-      if (typeof args.unapprovedRequestNotifications === "boolean")
-        preferences.unapproved_request_notifications = args.unapprovedRequestNotifications;
-      preferences.close_to_tray = args.closeBehavior === "tray";
-      preferences.lightweight_mode = Boolean(args.lightweightMode);
+    case "set_desktop_preferences": {
+      const update = args.update as Record<string, unknown>;
+      preferences.close_behavior = update.closeBehavior as Profile["preferences"]["close_behavior"];
+      if (update.theme) preferences.theme = update.theme as Profile["preferences"]["theme"];
+      if (typeof update.notifications === "boolean")
+        preferences.notifications = update.notifications;
+      if (typeof update.unapprovedRequestNotifications === "boolean")
+        preferences.unapproved_request_notifications = update.unapprovedRequestNotifications;
+      preferences.close_to_tray = update.closeBehavior === "tray";
+      preferences.lightweight_mode = Boolean(update.lightweightMode);
       result = preferences;
       break;
+    }
     case "local_defaults":
       result = {
         executable: profile.executable,
