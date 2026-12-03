@@ -110,6 +110,7 @@ func TestContainerPipeline(t *testing.T) {
 		t.Fatalf("catalog %d: %v", len(cols), err)
 	}
 	read := query("SELECT email AS e,password FROM "+table+" ORDER BY id", "read", "db_query")
+	read.AgentReason = "  核查两列的脱敏结果。  "
 	events, unsubscribe := a.Subscribe()
 	defer unsubscribe()
 	res, err := a.Query(ctx, identity, read)
@@ -125,6 +126,7 @@ func TestContainerPipeline(t *testing.T) {
 	assertUnapprovedCompletion(t, events, app.UnapprovedRequestCompletion{
 		RequestID: res.RequestID, InstanceID: i.ID, InstanceName: i.Name,
 		Database: i.Connection.Database, Operation: "select", Status: "succeeded", EntityName: e.Name,
+		AgentReason: "核查两列的脱敏结果。",
 	})
 	unsubscribe()
 	audits, err := s.Audits(e.ID, i.ID, "succeeded", 0)

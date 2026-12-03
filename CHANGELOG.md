@@ -4,6 +4,11 @@ Notable changes for users and contributors, listed from newest to oldest.
 
 ## [Unreleased]
 
+## [1.0.18] - 2026-12-03
+
+- Show the Agent-provided explanation in desktop notifications for requests completed without approval.
+- Refresh managed bundled Servers that lack this notification capability, even when the MCP Server version is already 1.0.17.
+
 ## [1.0.17] - 2026-12-01
 
 - Analyze more SQL Server queries with derived tables, table value constructors, and `APPLY`, while keeping table and column authorization and Mask lineage.

@@ -370,7 +370,7 @@ func (a *App) Query(ctx context.Context, id model.Identity, q model.Query) (r mo
 		r.Status, r.Reason = failureStatus(err), err.Error()
 		a.recordRequestDetail(ctx, id, q, model.Request{ID: r.RequestID, Status: r.Status, CreatedAt: start.UTC().Format(time.RFC3339Nano)})
 		a.completeRequestDetail(ctx, r.RequestID, r, start, nil)
-		a.databaseFailed(q, r.RequestID, "preparation", err)
+		a.databaseFailed(q, r.RequestID, "preparation", false, err)
 		return r, err
 	}
 	q.Database = p.instance.Connection.Database
@@ -490,7 +490,7 @@ func (a *App) execute(ctx context.Context, id model.Identity, v model.Request, q
 				return a.checkedResult(id, current)
 			}
 			a.completeRequestDetail(ctx, v.ID, r, start, nil)
-			a.databaseFailed(q, v.ID, "recheck", err)
+			a.databaseFailed(q, v.ID, "recheck", v.WithoutApproval, err)
 		}
 		_ = a.Store.Audit(model.Audit{EntityID: id.EntityID, InstanceID: q.InstanceID, RequestID: v.ID, Action: "execution.recheck", Decision: status})
 		a.Changed()
@@ -535,7 +535,7 @@ func (a *App) execute(ctx context.Context, id model.Identity, v model.Request, q
 		r = model.Result{RequestID: v.ID, Status: "result_unknown", Reason: "cannot persist execution outcome; inspect the target database"}
 	}
 	a.completeRequestDetail(ctx, v.ID, r, start, matched)
-	a.databaseFailed(q, v.ID, "execution", err)
+	a.databaseFailed(q, v.ID, "execution", v.WithoutApproval, err)
 	diagnostics.Event(ctx, slog.LevelInfo, "execution.complete", "request_id", v.ID, "status", r.Status, "error", diagnostics.ErrorInfo(err))
 	_ = a.Store.Audit(model.Audit{EntityID: id.EntityID, InstanceID: q.InstanceID, RequestID: v.ID, Action: "execute", Decision: r.Status, DurationMS: time.Since(start).Milliseconds()})
 	if v.WithoutApproval {
@@ -543,6 +543,7 @@ func (a *App) execute(ctx context.Context, id model.Identity, v model.Request, q
 		a.publish(Event{UnapprovedRequest: &UnapprovedRequestCompletion{
 			RequestID: v.ID, InstanceID: v.InstanceID, InstanceName: p.instance.Name,
 			Database: v.Database, Operation: p.info.Operation, Status: r.Status, EntityName: entity.Name,
+			AgentReason: q.AgentReason,
 		}})
 	}
 	a.Changed()

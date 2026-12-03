@@ -182,7 +182,13 @@ async function testBundledUpgrade() {
   const call = async (exe, data, ...args) =>
     JSON.parse(await run(exe, ["--data-dir", data, ...args], { quiet: true }));
   const oldBuild = JSON.parse(await run(previous, ["version"], { quiet: true }));
-  assert.notEqual(oldBuild.version, serverVersion, "Supply an older server build");
+  const currentBuild = JSON.parse(await run(current, ["version"], { quiet: true }));
+  assert.ok(
+    oldBuild.version !== serverVersion ||
+      (!oldBuild.unapproved_notification_reason && currentBuild.unapproved_notification_reason) ||
+      (!oldBuild.drivers.dm && currentBuild.drivers.dm),
+    "Supply an older server build or a same-version build missing a bundled capability",
+  );
   const fixtures = [];
   for (const [name, running] of [
     ["managed-running", true],
@@ -234,6 +240,11 @@ async function testBundledUpgrade() {
         await run(join(item.data, "runtime/dbmcp.exe"), ["version"], { quiet: true }),
       );
       assert.equal(build.version, serverVersion);
+      assert.deepEqual(build.drivers, currentBuild.drivers);
+      assert.equal(
+        build.unapproved_notification_reason,
+        currentBuild.unapproved_notification_reason,
+      );
       assert.equal(status.running, item.before.running);
       assert.equal((await readdir(join(item.data, "backups"))).length, item.backups + 1);
       if (status.running) assert.equal(status.server_id, item.before.server_id);

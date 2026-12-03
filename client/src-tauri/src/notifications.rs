@@ -252,6 +252,8 @@ struct DatabaseFailure {
     database: String,
     phase: String,
     request_id: String,
+    #[serde(default)]
+    agent_reason: String,
 }
 
 #[derive(Deserialize)]
@@ -263,6 +265,15 @@ struct UnapprovedRequest {
     database: String,
     operation: String,
     status: String,
+    #[serde(default)]
+    agent_reason: String,
+}
+
+fn append_agent_reason(body: &mut String, reason: &str) {
+    if !reason.is_empty() {
+        body.push_str("\n请求说明（Agent 提供）：");
+        body.push_str(reason);
+    }
 }
 
 pub fn handle_event(
@@ -341,15 +352,25 @@ fn database_failed(
             "recheck" => "执行前复查失败，SQL 未执行。该请求已失败，请恢复连接后重新提交。",
             _ => "数据库执行阶段失败，请在访问日志中检查请求结果。",
         };
+        let mut body = format!("{} · {}\n{stage}", failure.instance_name, failure.database);
+        if !failure.agent_reason.is_empty()
+            && state
+                .preferences
+                .lock()
+                .is_ok_and(|p| p.unapproved_request_notifications)
+        {
+            append_agent_reason(&mut body, &failure.agent_reason);
+            body.push('\n');
+        } else {
+            body.push(' ');
+        }
+        body.push_str("详细信息请打开访问日志。");
         let sent = notify_logs(
             &handle,
             &stamp,
             &failure.request_id,
             "DB MCP Tools · 数据库连接失败",
-            format!(
-                "{} · {}\n{stage} 详细信息请打开访问日志。",
-                failure.instance_name, failure.database
-            ),
+            body,
             "notification.database_failed",
         );
         if sent && failure.phase == "execution" {
@@ -396,12 +417,14 @@ fn unapproved_request_completed(
         if !request.entity_name.is_empty() {
             body = format!("{} · {body}", request.entity_name);
         }
+        append_agent_reason(&mut body, &request.agent_reason);
+        body.push_str("\n详细信息请打开访问日志。");
         if notify_logs(
             &handle,
             &stamp,
             &request.request_id,
             title,
-            format!("{body}\n详细信息请打开访问日志。"),
+            body,
             "notification.unapproved_request_completed",
         ) {
             notifications.record_reported(request.request_id);

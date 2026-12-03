@@ -42,7 +42,7 @@ func routes(schemas map[string]any) map[string]any {
 	ref := func(name string) any { return map[string]any{"$ref": "#/components/schemas/" + name} }
 	array := func(item any) any { return map[string]any{"type": "array", "items": item} }
 	scalar := func(kind string) any { return map[string]any{"type": kind} }
-	object := func(props map[string]any) any {
+	object := func(props map[string]any) map[string]any {
 		required := []string{}
 		for key := range props {
 			required = append(required, key)
@@ -53,13 +53,15 @@ func routes(schemas map[string]any) map[string]any {
 	str, boolean, integer := scalar("string"), scalar("boolean"), scalar("integer")
 	issued := object(map[string]any{"credential": ref("Credential"), "token": str})
 	schemas["Error"] = object(map[string]any{"code": str, "message": str})
+	health := object(map[string]any{"server_id": str, "instance_id": str, "data_dir": str, "version": str, "api_version": integer, "mode": str, "drivers": map[string]any{"type": "object", "additionalProperties": boolean}})
+	health["properties"].(map[string]any)["unapproved_notification_reason"] = boolean
 	paths := map[string]any{}
 	for _, p := range []struct {
 		path, method      string
 		response, request any
 		query             []string
 	}{
-		{"health", "get", object(map[string]any{"server_id": str, "instance_id": str, "data_dir": str, "version": str, "api_version": integer, "mode": str, "drivers": map[string]any{"type": "object", "additionalProperties": boolean}}), nil, nil},
+		{"health", "get", health, nil, nil},
 		{"diagnostics", "get", map[string]any{"type": "object", "description": "Bounded diagnostic snapshot, operational logs and audit summaries; excludes credentials, SQL and row values."}, nil, nil},
 		{"default-policy", "get", ref("Policy"), nil, []string{"kind"}},
 		{"instances", "get", array(ref("Instance")), nil, nil},

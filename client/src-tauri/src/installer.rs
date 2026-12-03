@@ -166,17 +166,24 @@ fn upgrade(
             )?;
             continue;
         }
+        let current_version = version(&current)?;
+        // This release adds a notification field without changing the Server version.
+        let needs_upgrade = current_version < bundled_version
+            || current_version == bundled_version
+                && ((bundled["unapproved_notification_reason"] == true
+                    && current["unapproved_notification_reason"] != true)
+                    || (bundled["drivers"]["dm"] == true && current["drivers"]["dm"] != true));
         targets.push((
             index,
             data.to_path_buf(),
-            version(&current)? < bundled_version,
+            needs_upgrade,
             status["running"] == true,
         ));
     }
     let mut deployed = HashSet::new();
     let mut changed = false;
-    for (index, data, newer, running) in targets {
-        if newer && deployed.insert(data.canonicalize().map_err(|e| e.to_string())?) {
+    for (index, data, needs_upgrade, running) in targets {
+        if needs_upgrade && deployed.insert(data.canonicalize().map_err(|e| e.to_string())?) {
             record(
                 log,
                 &format!(
@@ -186,15 +193,19 @@ fn upgrade(
             )?;
             command(&executable, &data, &["runtime", "upgrade"])?;
             let installed = program_version(&data.join("runtime/dbmcp.exe"))?;
-            if version(&installed)? != bundled_version {
-                return Err("Deployed MCP Server version does not match bundled version".into());
+            if version(&installed)? != bundled_version
+                || installed["drivers"] != bundled["drivers"]
+                || installed["unapproved_notification_reason"]
+                    != bundled["unapproved_notification_reason"]
+            {
+                return Err("Deployed MCP Server build does not match bundled build".into());
             }
             record(
                 log,
                 &format!("MCP Server upgrade completed: {}", data.display()),
             )?;
         }
-        if !newer && !data.join("runtime/current.json").is_file() {
+        if !needs_upgrade && !data.join("runtime/current.json").is_file() {
             // Release a directly launched bundled executable before NSIS
             // replaces it, retaining its version in stable runtime.
             let selected = Path::new(&store.profiles[index].executable);

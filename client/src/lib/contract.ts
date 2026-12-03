@@ -1947,6 +1947,7 @@ export interface paths {
               instance_id: string;
               mode: string;
               server_id: string;
+              unapproved_notification_reason?: boolean;
               version: string;
             };
           };
@@ -4134,7 +4135,7 @@ export interface components {
       params?: null | unknown[];
       client_request_id: string;
       tool?: string;
-      /** @description Explain the request purpose and action in at most 100 characters. Supply this for requests that may require approval; omission does not block execution. */
+      /** @description Explain the request purpose and action in at most 100 characters. Supply this for database requests; omission does not block execution. */
       agent_reason?: string;
     };
     Registration: {
@@ -4224,7 +4225,7 @@ export interface components {
         params?: null | unknown[];
         client_request_id: string;
         tool?: string;
-        /** @description Explain the request purpose and action in at most 100 characters. Supply this for requests that may require approval; omission does not block execution. */
+        /** @description Explain the request purpose and action in at most 100 characters. Supply this for database requests; omission does not block execution. */
         agent_reason?: string;
       };
       result?: null | {

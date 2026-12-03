@@ -22,6 +22,7 @@ type UnapprovedRequestCompletion struct {
 	Operation    string `json:"operation"`
 	Status       string `json:"status"`
 	EntityName   string `json:"entity_name,omitempty"`
+	AgentReason  string `json:"agent_reason,omitempty"`
 }
 
 type DatabaseFailure struct {
@@ -31,6 +32,7 @@ type DatabaseFailure struct {
 	Database     string `json:"database"`
 	Phase        string `json:"phase"`
 	Reason       string `json:"reason"`
+	AgentReason  string `json:"agent_reason,omitempty"`
 }
 
 func failureStatus(err error) string {
@@ -41,7 +43,7 @@ func failureStatus(err error) string {
 	return "denied"
 }
 
-func (a *App) databaseFailed(q model.Query, requestID, phase string, err error) {
+func (a *App) databaseFailed(q model.Query, requestID, phase string, withoutApproval bool, err error) {
 	var failure *database.Failure
 	if !errors.As(err, &failure) {
 		return
@@ -53,5 +55,9 @@ func (a *App) databaseFailed(q model.Query, requestID, phase string, err error) 
 	if q.Database == "" {
 		q.Database = i.Connection.Database
 	}
-	a.publish(Event{Failure: &DatabaseFailure{RequestID: requestID, InstanceID: i.ID, InstanceName: i.Name, Database: q.Database, Phase: phase, Reason: failure.Error()}})
+	notice := DatabaseFailure{RequestID: requestID, InstanceID: i.ID, InstanceName: i.Name, Database: q.Database, Phase: phase, Reason: failure.Error()}
+	if withoutApproval {
+		notice.AgentReason = q.AgentReason
+	}
+	a.publish(Event{Failure: &notice})
 }

@@ -315,7 +315,7 @@ type Query struct {
 	Params          []any  `json:"params,omitempty"`
 	ClientRequestID string `json:"client_request_id"`
 	Tool            string `json:"tool,omitempty"`
-	AgentReason     string `json:"agent_reason,omitempty" jsonschema:"Explain the request purpose and action in at most 100 characters. Supply this for requests that may require approval; omission does not block execution."`
+	AgentReason     string `json:"agent_reason,omitempty" jsonschema:"Explain the request purpose and action in at most 100 characters. Supply this for database requests; omission does not block execution."`
 }
 
 func (q *Query) UnmarshalJSON(b []byte) error {

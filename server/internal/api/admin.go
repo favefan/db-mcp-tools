@@ -81,7 +81,7 @@ func Admin(a *app.App, stop func(), mode string) http.Handler {
 		return nil
 	})
 	route(m, "GET /admin/v1/health", func(w http.ResponseWriter, r *http.Request) error {
-		write(w, map[string]any{"server_id": s.ServerID, "instance_id": instanceID, "data_dir": s.Dir, "version": model.Version, "api_version": model.APIVersion, "mode": mode, "drivers": map[string]bool{"postgres": true, "mysql": true, "sqlserver": true, "dm": database.DMAvailable}})
+		write(w, map[string]any{"server_id": s.ServerID, "instance_id": instanceID, "data_dir": s.Dir, "version": model.Version, "api_version": model.APIVersion, "mode": mode, "unapproved_notification_reason": true, "drivers": map[string]bool{"postgres": true, "mysql": true, "sqlserver": true, "dm": database.DMAvailable}})
 		return nil
 	})
 	route(m, "GET /admin/v1/default-policy", func(w http.ResponseWriter, r *http.Request) error {

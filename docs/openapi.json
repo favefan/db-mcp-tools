@@ -1871,7 +1871,7 @@
           },
           "agent_reason": {
             "type": "string",
-            "description": "Explain the request purpose and action in at most 100 characters. Supply this for requests that may require approval; omission does not block execution."
+            "description": "Explain the request purpose and action in at most 100 characters. Supply this for database requests; omission does not block execution."
           }
         },
         "required": ["instance_id", "sql", "client_request_id"],
@@ -2154,7 +2154,7 @@
               },
               "agent_reason": {
                 "type": "string",
-                "description": "Explain the request purpose and action in at most 100 characters. Supply this for requests that may require approval; omission does not block execution."
+                "description": "Explain the request purpose and action in at most 100 characters. Supply this for database requests; omission does not block execution."
               }
             },
             "required": ["instance_id", "sql", "client_request_id"],
@@ -4432,6 +4432,9 @@
                     },
                     "server_id": {
                       "type": "string"
+                    },
+                    "unapproved_notification_reason": {
+                      "type": "boolean"
                     },
                     "version": {
                       "type": "string"

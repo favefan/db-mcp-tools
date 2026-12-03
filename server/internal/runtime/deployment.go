@@ -242,7 +242,7 @@ func writeManifest(path string, m RuntimeManifest) error {
 	return os.Rename(temp.Name(), path)
 }
 func VersionInfo() map[string]any {
-	return map[string]any{"version": model.Version, "api_version": model.APIVersion, "platform": runtime.GOOS, "arch": runtime.GOARCH, "default_data_dir": DefaultDir(), "system_data_dir": SystemDir(), "drivers": map[string]bool{"postgres": true, "mysql": true, "sqlserver": true, "dm": database.DMAvailable}}
+	return map[string]any{"version": model.Version, "api_version": model.APIVersion, "platform": runtime.GOOS, "arch": runtime.GOARCH, "unapproved_notification_reason": true, "default_data_dir": DefaultDir(), "system_data_dir": SystemDir(), "drivers": map[string]bool{"postgres": true, "mysql": true, "sqlserver": true, "dm": database.DMAvailable}}
 }
 
 func SystemDir() string {
